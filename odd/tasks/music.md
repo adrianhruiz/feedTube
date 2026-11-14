@@ -1,0 +1,29 @@
+# Feature: Music
+
+Save YouTube albums (playlists) and loose songs as tagged MP3 into a music folder that can be local or a remote SSH
+destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/music`.
+
+## Specs
+
+- S1 — "al igual que tenemos el feature Podcast, tener el feature Music que nos permita guardar musica en la carpeta que le digamos." A music folder is configured like the podcast folder (`feedtube music-folder [path]`, TUI key `m`), asked for the first time it is needed.
+- S2 — "Me gustaria poder tener la opcion de que fuera a un servidor, por ejemplo, yo tengo mi steamdeck en red y la musica la ugardo en /srv/musica". The music folder may be `user@host:/path`; files are downloaded to a local staging folder, uploaded over SSH (the Deck has no rsync) and only recorded as downloaded after a successful upload.
+- S3 — "Chequea el formato que uso en esa carpeta". Observed format: `<album artist>/<album>/NN. <title>.mp3`, album folder with `:` written as ` -` (`The Legend of Zelda - Ocarina of Time`), MP3 320 kbps 44.1 kHz, embedded square cover, tags artist/title/album/album_artist/date/track. Music downloads reproduce it (track number zero-padded to 2 digits, 3 when the album has 100+ tracks; cover cropped square).
+- S4 — Decision "Links de álbum/playlist": music comes from pasted links (`l` with "Save as music", `feedtube download <url> --music`), not from subscribed channels.
+- S5 — Decision "Automático + confirmar": artist defaults to the channel name without " - Topic", album to the playlist title without a leading "Album - "; the TUI shows both for editing before downloading; the CLI accepts `--artist` and `--album`.
+- S6 — Decision "scp integrado (Recomendado)": FeedTube uploads each file itself over SSH (BatchMode, keys only); if the host is unreachable the song is reported failed and not archived, so downloading the link again retries it.
+- S7 — "tambien pueden haber cancioens sueltas". A single-video link saved as music goes to `<artist>/Singles/<title>.mp3` (no track number) unless another album is given.
+
+## Tasks
+
+- [ ] T1 (S1, S2) Config `music_dir`, remote spec parsing, separate music archive, `music-folder` command — inline
+- [ ] T2 (S3, S7) yt-dlp music download options: 320k MP3, square cover, tags, `NN. title` naming — inline
+- [ ] T3 (S2, S4, S5, S6, S7) Service: resolve music link, apply artist/album, route local vs SSH upload; CLI `download --music --artist --album` — inline
+- [ ] T4 (S1, S4, S5) TUI: `m` music folder, "Save as music" in link dialog, artist/album confirm dialog — inline
+- [ ] T5 (S1-S7) README — inline
+
+## Log
+
+- L1 (user): "Me gustaría al igual que tenemos el feature Podcast, tener el feature Music que nos permita guardar musica en la carpeta que le digamos. Me gustaria  poder tener la opcion de que fuera a un servidor, por ejemplo, yo tengo mi steamdeck en red y la musica la ugardo en /srv/musica... Chequea el formato que uso en esa carpeta"
+- L2 (user): "en mis alias tienes deck y ahi lo dice" → `alias deck="ssh groveh@192.168.1.70"`; inspected `/srv/musica` (format in S3; Deck has scp/ssh but no rsync).
+- L3 (user decisions): origen "Links de álbum/playlist"; metadatos "Automático + confirmar"; servidor "scp integrado (Recomendado)".
+- L4 (user): "tambien pueden haber cancioens sueltas" → default S7.

@@ -22,6 +22,8 @@ def _read_json(path: Path) -> dict:
 class Config:
     download_dir: str | None = None
     podcast_dir: str | None = None
+    # Local folder or SSH destination (user@host:/path) for music links.
+    music_dir: str | None = None
     scan_limit: int = 30
     notify: bool = True
     # When both are set, Jellyfin rescans its libraries after a queue downloads something.

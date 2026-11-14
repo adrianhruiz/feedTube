@@ -16,6 +16,7 @@ class FakeGateway:
         self.feeds = feeds  # tab -> newest-first entries
         self.downloads = []
         self.audio_only = []
+        self.music = []
         self.links = {}  # url -> Link
 
     def list_tab(self, base_url, tab, limit):
@@ -29,9 +30,13 @@ class FakeGateway:
     def resolve_link(self, url):
         return self.links[url]
 
-    def download(self, entry, dest_dir, archive, on_progress=None, on_log=None, audio_only=False):
+    def download(self, entry, dest_dir, archive, on_progress=None, on_log=None, audio_only=False, music=False):
         self.downloads.append((entry.id, dest_dir))
         self.audio_only.append(audio_only)
+        if music:
+            self.music.append(audio_only)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            (dest_dir / f"{entry.id}.mp3").write_bytes(b"ID3")
         archive.parent.mkdir(parents=True, exist_ok=True)
         with archive.open("a") as f:
             f.write(f"youtube {entry.id}\n")

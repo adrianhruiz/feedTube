@@ -1,6 +1,8 @@
 """Application service shared by the TUI and the headless CLI."""
 
 import fcntl
+import shutil
+import tempfile
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
@@ -13,6 +15,7 @@ from yt_dlp.utils import sanitize_filename
 
 from .core import find_new, parse_channel_url
 from .models import Channel, Entry
+from .music import default_album, default_artist, music_folder_name, parse_remote, ssh_upload
 from .store import Config, State, read_archive
 from .youtube import Progress, YtDlpGateway
 
@@ -24,11 +27,17 @@ class FeedTube:
         config_path: Path | None = None,
         state_path: Path | None = None,
         archive_path: Path | None = None,
+        music_archive_path: Path | None = None,
+        staging_dir: Path | None = None,
+        uploader: Callable[[Path, str, str], None] | None = None,
     ):
         self.gateway = gateway or YtDlpGateway()
         self.config_path = config_path or paths.config_file()
         self.state_path = state_path or paths.state_file()
         self.archive_path = archive_path or paths.archive_file()
+        self.music_archive_path = music_archive_path or paths.music_archive_file()
+        self.staging_dir = staging_dir or paths.staging_dir()
+        self.uploader = uploader or ssh_upload
         self.config = Config.load(self.config_path)
         self.state = State.load(self.state_path)
         self._lock = threading.Lock()
@@ -48,6 +57,12 @@ class FeedTube:
         self.config.podcast_dir = str(Path(directory).expanduser())
         self.save()
 
+    def set_music_dir(self, directory: str) -> None:
+        """A local folder, or an SSH destination like user@host:/srv/musica (kept as written)."""
+        directory = directory.strip()
+        self.config.music_dir = directory if parse_remote(directory) else str(Path(directory).expanduser())
+        self.save()
+
     def set_jellyfin(self, url: str, api_key: str) -> None:
         self.config.jellyfin_url = url
         self.config.jellyfin_api_key = api_key
@@ -59,6 +74,12 @@ class FeedTube:
 
     def downloaded(self) -> set[str]:
         return read_archive(self.archive_path)
+
+    def music_downloaded(self) -> set[str]:
+        return read_archive(self.music_archive_path)
+
+    def is_downloaded(self, entry: Entry) -> bool:
+        return entry.id in (self.music_downloaded() if entry.music else self.downloaded())
 
     # channels --------------------------------------------------------------
 
@@ -175,8 +196,74 @@ class FeedTube:
                 return channel
         return None
 
+    # music -----------------------------------------------------------------
+
+    def resolve_music(self, url: str) -> tuple[str, str, list[Entry]]:
+        """Suggested artist and album for a link, and its songs numbered in playlist order.
+
+        A single video is a loose song (album "Singles", no track number).
+        """
+        if not self.config.music_dir:
+            raise ValueError("Set a music folder first")
+        link = self.gateway.resolve_link(url)
+        total = len(link.entries) if link.playlist else 0
+        entries = [
+            replace(e, track=i if total else 0, track_total=total) for i, e in enumerate(link.entries, 1)
+        ]
+        return default_artist(link.channel), default_album(link.playlist), entries
+
+    def apply_music(self, entries: list[Entry], artist: str, album: str) -> list[Entry]:
+        """Mark the songs as music of the given (possibly user-edited) artist and album."""
+        artist, album = artist.strip(), album.strip()
+        if not artist or not album:
+            raise ValueError("Music needs an artist and album")
+        return [replace(e, artist=artist, album=album, channel="", folder="") for e in entries]
+
+    def music_album_dir(self, entry: Entry) -> str:
+        """Where a song's album lives: a local path or host:path, for display."""
+        relative = self._music_relative(entry)
+        remote = parse_remote(self.config.music_dir or "")
+        if remote:
+            return f"{remote[0]}:{remote[1].rstrip('/')}/{relative}"
+        return str(Path(self.config.music_dir or ".").expanduser() / relative)
+
+    @staticmethod
+    def _music_relative(entry: Entry) -> str:
+        return f"{music_folder_name(entry.artist)}/{music_folder_name(entry.album)}"
+
+    def _download_music(self, entry: Entry, on_progress, on_log) -> bool:
+        if not self.config.music_dir:
+            raise ValueError("Set a music folder first")
+        remote = parse_remote(self.config.music_dir)
+        if remote is None:
+            dest = Path(self.config.music_dir).expanduser() / self._music_relative(entry)
+            self.gateway.download(
+                entry, dest, self.music_archive_path, on_progress, on_log, audio_only=True, music=True
+            )
+            return entry.id in self.music_downloaded()
+        # Remote: download into a private staging folder, upload, and only then record it as saved,
+        # so a failed upload is retried the next time the link is downloaded.
+        host, root = remote
+        self.staging_dir.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(dir=self.staging_dir))
+        try:
+            archive = staging / "archive.txt"
+            self.gateway.download(entry, staging, archive, on_progress, on_log, audio_only=True, music=True)
+            if entry.id not in read_archive(archive):
+                return False
+            for song in sorted(staging.glob("*.mp3")):
+                self.uploader(song, host, f"{root.rstrip('/')}/{self._music_relative(entry)}/{song.name}")
+            self.music_archive_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.music_archive_path.open("a") as music_archive:
+                music_archive.write(archive.read_text())
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        return entry.id in self.music_downloaded()
+
     def source_label(self, entry: Entry) -> str:
         """Saved channel name, or the destination folder relative to the download folder."""
+        if entry.music:
+            return f"{entry.artist} / {entry.album}"
         if channel := self.config.find(entry.channel):
             return channel.name
         if entry.folder and self.config.download_dir:
@@ -193,7 +280,17 @@ class FeedTube:
         on_progress: Callable[[Progress], None] | None = None,
         on_log: Callable[[str], None] | None = None,
     ) -> bool:
-        """Download one video. True when it ended up in the archive."""
+        """Download one video (or song, for music entries). True when it ended up in the archive."""
+        if entry.music:
+            try:
+                with self._download_slot():
+                    if entry.id in self.music_downloaded():
+                        return True
+                    return self._download_music(entry, on_progress, on_log)
+            except Exception as exc:
+                if on_log:
+                    on_log(f"{entry.title}: {exc}")
+                return False
         channel = self.config.find(entry.channel)
         if entry.folder:
             dest = Path(entry.folder)

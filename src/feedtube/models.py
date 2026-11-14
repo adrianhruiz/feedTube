@@ -28,6 +28,20 @@ class Entry:
     duration: float | None = None
     availability: str | None = None  # "subscriber_only" = members-only
     folder: str = ""  # destination folder for direct links; empty = the saved channel's folder
+    # Set when the entry is saved as music: <music folder>/<artist>/<album>/NN. <title>.mp3
+    artist: str = ""
+    album: str = ""
+    track: int = 0  # position in the album; 0 = loose song, no number
+    track_total: int = 0
+
+    @property
+    def music(self) -> bool:
+        return bool(self.album)
+
+    @property
+    def key(self) -> str:
+        """Queue key: a video and its music copy are different downloads."""
+        return f"music:{self.id}" if self.music else self.id
 
 
 @dataclass
