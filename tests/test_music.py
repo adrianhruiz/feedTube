@@ -374,7 +374,25 @@ def test_navidrome_command_sets_and_shows_without_password(isolated_home, capsys
     assert "s3cret" not in capsys.readouterr().out
 
 
-def test_navidrome_command_requires_user_and_password(isolated_home, capsys):
+def test_navidrome_command_requires_user(isolated_home, capsys):
+    with pytest.raises(SystemExit):
+        main(["navidrome", "http://h/musica"])
+    assert "user and password are required" in capsys.readouterr().err
+
+
+def test_navidrome_command_asks_password_hidden_when_omitted(isolated_home, monkeypatch, capsys):
+    prompts = []
+    monkeypatch.setattr("getpass.getpass", lambda prompt: prompts.append(prompt) or "typed-pw")
+    assert main(["navidrome", "http://h/musica", "groveh"]) == 0
+    assert prompts == ["Navidrome password for groveh: "]
+    assert capsys.readouterr().out.strip() == "http://h/musica (user groveh, password set)"
+    from feedtube.store import Config
+    from feedtube import paths
+    assert Config.load(paths.config_file()).navidrome_password == "typed-pw"
+
+
+def test_navidrome_command_empty_typed_password_is_rejected(isolated_home, monkeypatch, capsys):
+    monkeypatch.setattr("getpass.getpass", lambda prompt: "")
     with pytest.raises(SystemExit):
         main(["navidrome", "http://h/musica", "groveh"])
     assert "user and password are required" in capsys.readouterr().err

@@ -54,7 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
     navidrome = sub.add_parser("navidrome", help="show or set the Navidrome server to rescan after music downloads")
     navidrome.add_argument("url", nargs="?", help="Navidrome base URL, e.g. http://100.108.58.100/musica")
     navidrome.add_argument("user", nargs="?", help="Navidrome admin user (scanning requires an admin)")
-    navidrome.add_argument("password", nargs="?", help="that user's password")
+    navidrome.add_argument("password", nargs="?", help="that user's password (asked hidden when omitted)")
     return parser
 
 
@@ -170,6 +170,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{url} (api key set)" if url and service.config.jellyfin_api_key else "(not set)")
         return 0
     if args.command == "navidrome":
+        if args.url and args.user and not args.password:
+            import getpass
+
+            args.password = getpass.getpass(f"Navidrome password for {args.user}: ")
         if args.url is not None and not (args.url and args.user and args.password):
             parser.error("navidrome: a URL, user and password are required together")
         if args.url:

@@ -74,3 +74,4 @@ def test_config_with_credentials_is_private(tmp_path):
     path = tmp_path / "config.json"
     Config(navidrome_password="pw").save(path)
     assert path.stat().st_mode & 0o777 == 0o600
+

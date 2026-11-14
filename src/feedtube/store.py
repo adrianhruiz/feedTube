@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -10,8 +11,10 @@ from .models import Channel
 def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    tmp.chmod(0o600)  # the config holds the Jellyfin key and Navidrome password
+    tmp.unlink(missing_ok=True)
+    # Created private from the start: the config holds the Jellyfin key and Navidrome password.
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(json.dumps(data, indent=2, ensure_ascii=False))
     tmp.replace(path)
 
 
