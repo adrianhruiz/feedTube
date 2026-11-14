@@ -66,3 +66,11 @@ def test_config_without_podcast_fields_still_loads(tmp_path):
     path.write_text('{"download_dir": "/v", "channels": [{"name": "A", "url": "u", "tabs": ["videos"]}]}')
     cfg = Config.load(path)
     assert cfg.podcast_dir is None and cfg.channels[0].podcast is False
+
+
+def test_config_with_credentials_is_private(tmp_path):
+    from feedtube.store import Config
+
+    path = tmp_path / "config.json"
+    Config(navidrome_password="pw").save(path)
+    assert path.stat().st_mode & 0o777 == 0o600

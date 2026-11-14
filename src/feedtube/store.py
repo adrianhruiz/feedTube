@@ -11,6 +11,7 @@ def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    tmp.chmod(0o600)  # the config holds the Jellyfin key and Navidrome password
     tmp.replace(path)
 
 

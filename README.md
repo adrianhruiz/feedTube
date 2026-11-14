@@ -72,7 +72,9 @@ song is reported as failed; downloading the link again retries it.
 **Navidrome**: set the server with `n` (or `feedtube navidrome <url> <user> <password>`, e.g.
 `http://host/musica` when Navidrome runs under a base URL) and FeedTube asks it to scan for new music
 whenever new songs were saved. Scanning needs a Navidrome admin user. The password is stored in
-`config.json`, like the Jellyfin API key, and only a salted token (Subsonic API) is sent over the network.
+`config.json` (readable only by you, like the Jellyfin API key). Requests carry a salted token instead of
+the password, but over plain `http` that token is visible to the network, so use HTTPS or a trusted network
+such as a VPN/Tailscale address.
 
 ## Keys
 

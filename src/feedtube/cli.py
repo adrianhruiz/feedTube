@@ -170,8 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{url} (api key set)" if url and service.config.jellyfin_api_key else "(not set)")
         return 0
     if args.command == "navidrome":
-        if args.url and not (args.user and args.password):
-            parser.error("navidrome: a user and password are required together with the URL")
+        if args.url is not None and not (args.url and args.user and args.password):
+            parser.error("navidrome: a URL, user and password are required together")
         if args.url:
             service.set_navidrome(args.url, args.user, args.password)
         c = service.config

@@ -377,7 +377,7 @@ def test_navidrome_command_sets_and_shows_without_password(isolated_home, capsys
 def test_navidrome_command_requires_user_and_password(isolated_home, capsys):
     with pytest.raises(SystemExit):
         main(["navidrome", "http://h/musica", "groveh"])
-    assert "user and password" in capsys.readouterr().err
+    assert "user and password are required" in capsys.readouterr().err
 
 
 def test_music_download_asks_navidrome_to_rescan(isolated_home, tmp_path, monkeypatch, capsys):
@@ -405,3 +405,9 @@ def test_video_download_does_not_touch_navidrome(isolated_home, tmp_path, monkey
     main(["navidrome", "http://h/musica", "groveh", "pw"])
     assert main(["download", SONG]) == 0
     assert scans == []
+
+
+def test_navidrome_command_empty_url_is_rejected(isolated_home, capsys):
+    with pytest.raises(SystemExit):
+        main(["navidrome", "", "eve", "pw"])
+    assert "user and password are required" in capsys.readouterr().err

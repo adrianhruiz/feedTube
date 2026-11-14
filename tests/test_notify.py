@@ -99,3 +99,41 @@ def test_refresh_navidrome_reports_unreachable_server():
     from feedtube.notify import refresh_navidrome
 
     assert refresh_navidrome("http://127.0.0.1:9", "u", "p").startswith("Navidrome scan failed:")
+
+
+def _one_shot_server(reply: bytes):
+    import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def serve():
+        conn, _ = srv.accept()
+        conn.recv(4096)
+        conn.sendall(reply)
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.getsockname()[1]}/musica"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"SSH-2.0-OpenSSH_9.6\r\n",  # URL pointing at the wrong port
+        b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"subsonic",  # cut-off body
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",  # JSON, but not an object
+        b"HTTP/1.1 200 OK\r\nContent-Length: 53\r\n\r\n{\"subsonic-response\":{\"status\":\"failed\",\"error\":\"x\"}}",
+    ],
+)
+def test_refresh_navidrome_odd_replies_return_message_without_password(reply):
+    from feedtube.notify import refresh_navidrome
+
+    srv, url = _one_shot_server(reply)
+    try:
+        message = refresh_navidrome(url, "u", "pw-secret")
+    finally:
+        srv.close()
+    assert message.startswith("Navidrome scan failed")
+    assert "pw-secret" not in message

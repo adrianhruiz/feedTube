@@ -50,15 +50,22 @@ def refresh_navidrome(url: str, user: str, password: str) -> str | None:
             "f": "json",
         }
     )
+    unexpected = "Navidrome scan failed: unexpected reply (is the URL the Navidrome base URL?)"
+    # Best effort: no reply, however odd, may raise (a traceback would show the password in its locals).
     try:
         with urllib.request.urlopen(f"{url.rstrip('/')}/rest/startScan?{query}", timeout=10) as response:
-            reply = json.loads(response.read() or b"{}").get("subsonic-response", {})
+            body = json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as exc:
         return f"Navidrome scan failed: HTTP {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
         return f"Navidrome scan failed: {getattr(exc, 'reason', exc)}"
-    except ValueError:
-        return "Navidrome scan failed: unexpected reply (is the URL the Navidrome base URL?)"
+    except Exception:
+        return unexpected
+    reply = body.get("subsonic-response") if isinstance(body, dict) else None
+    if not isinstance(reply, dict):
+        return unexpected
     if reply.get("status") != "ok":
-        return f"Navidrome scan failed: {reply.get('error', {}).get('message', 'unknown error')}"
+        error = reply.get("error")
+        message = error.get("message") if isinstance(error, dict) else None
+        return f"Navidrome scan failed: {message or 'unknown error'}"
     return None
