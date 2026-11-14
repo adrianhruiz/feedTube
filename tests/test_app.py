@@ -240,3 +240,63 @@ def test_link_key_queues_the_link_into_its_own_folder(tmp_path, monkeypatch):
 
     asyncio.run(run())
     assert service.gateway.downloads == [("v1", tmp_path / "videos" / "Bar" / "Mix")]
+
+
+def test_link_saved_as_music_confirms_artist_and_album_then_downloads(tmp_path):
+    from textual.widgets import Checkbox, Input
+
+    from feedtube.app import LinkScreen, MusicScreen
+    from feedtube.models import Link
+
+    service = make_service(tmp_path, {})
+    service.music_archive_path = tmp_path / "ma.txt"
+    service.set_music_dir(str(tmp_path / "Music"))
+    service.archive_path.write_text("youtube t1\n")  # already saved as a video: music still downloads
+    playlist = "https://www.youtube.com/playlist?list=OLAK"
+    service.gateway.links = {
+        playlist: Link("Koji Kondo - Topic", [], "Album - Zelda: OoT", [entry("t1"), entry("t2")])
+    }
+
+    async def run():
+        app = FeedTubeApp(service)
+        async with app.run_test() as pilot:
+            await pilot.press("l")
+            await wait_for(pilot, lambda: isinstance(app.screen, LinkScreen))
+            app.screen.query_one("#link", Input).value = playlist
+            app.screen.query_one("#music", Checkbox).value = True
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: isinstance(app.screen, MusicScreen))
+            assert app.screen.query_one("#artist", Input).value == "Koji Kondo"
+            assert app.screen.query_one("#album", Input).value == "Zelda: OoT"
+            app.screen.query_one("#artist", Input).value = "Nintendo"
+            app.screen.query_one("#album", Input).focus()
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: service.music_downloaded() == {"t1", "t2"})
+            queue = app.query_one("#queue")
+            await wait_for(pilot, lambda: queue.get_cell("music:t2", "progress") == "done")
+            assert queue.get_cell("music:t1", "channel") == "Nintendo / Zelda: OoT"
+
+    asyncio.run(run())
+    album = tmp_path / "Music" / "Nintendo" / "Zelda - OoT"
+    assert service.gateway.downloads == [("t1", album), ("t2", album)]
+    assert service.downloaded() == {"t1"}
+
+
+def test_music_folder_key_sets_remote_destination(tmp_path):
+    from textual.widgets import Input
+
+    from feedtube.app import DirScreen
+
+    service = make_service(tmp_path, {})
+
+    async def run():
+        app = FeedTubeApp(service)
+        async with app.run_test() as pilot:
+            await pilot.press("m")
+            await wait_for(pilot, lambda: isinstance(app.screen, DirScreen))
+            app.screen.query_one("#dir", Input).value = "groveh@192.168.1.70:/srv/musica"
+            await pilot.press("enter")
+            await wait_for(pilot, lambda: service.config.music_dir is not None)
+
+    asyncio.run(run())
+    assert service.config.music_dir == "groveh@192.168.1.70:/srv/musica"

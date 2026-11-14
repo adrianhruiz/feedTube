@@ -15,11 +15,11 @@ destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/m
 
 ## Tasks
 
-- [ ] T1 (S1, S2) Config `music_dir`, remote spec parsing, separate music archive, `music-folder` command — inline
-- [ ] T2 (S3, S7) yt-dlp music download options: 320k MP3, square cover, tags, `NN. title` naming — inline
-- [ ] T3 (S2, S4, S5, S6, S7) Service: resolve music link, apply artist/album, route local vs SSH upload; CLI `download --music --artist --album` — inline
-- [ ] T4 (S1, S4, S5) TUI: `m` music folder, "Save as music" in link dialog, artist/album confirm dialog — inline
-- [ ] T5 (S1-S7) README — inline
+- [x] T1 (S1, S2) Config `music_dir`, remote spec parsing, separate music archive, `music-folder` command — inline — 9821481
+- [x] T2 (S3, S7) yt-dlp music download options: 320k MP3, square cover, tags, `NN. title` naming — inline — 9821481 + tag cleanup in slice 2
+- [x] T3 (S2, S4, S5, S6, S7) Service: resolve music link, apply artist/album, route local vs SSH upload; CLI `download --music --artist --album` — inline — 9821481 + no-overwrite upload in slice 2
+- [x] T4 (S1, S4, S5) TUI: `m` music folder, "Save as music" in link dialog, artist/album confirm dialog — inline
+- [x] T5 (S1-S7) README — inline
 
 ## Log
 
@@ -27,3 +27,5 @@ destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/m
 - L2 (user): "en mis alias tienes deck y ahi lo dice" → `alias deck="ssh groveh@192.168.1.70"`; inspected `/srv/musica` (format in S3; Deck has scp/ssh but no rsync).
 - L3 (user decisions): origen "Links de álbum/playlist"; metadatos "Automático + confirmar"; servidor "scp integrado (Recomendado)".
 - L4 (user): "tambien pueden haber cancioens sueltas" → default S7.
+- L5 (evidence): real run to the Deck (`/tmp/feedtube-test`, removed after): 320 kbps MP3, cover cropped 360x360, artist/album/album_artist/date tags, staging emptied, music archive written. Found and fixed: video description and YouTube category leaked as tags (now cleared); upload used `mv -f` and could replace an existing song (now refuses, verified on the Deck).
+- L6 (evidence): differential check of unrequested CLI commands (folder, podcast-folder, list, jellyfin, download, add --podcast) vs main: identical except the intended `download --help`. Slice 1 was 636 lines (over the ~400 target); slice 2 holds TUI + README + fixes.

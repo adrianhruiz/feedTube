@@ -179,7 +179,7 @@ def test_failed_upload_is_not_archived_and_reports_error(make, tmp_path):
     assert not any((tmp_path / "staging").iterdir())
 
 
-def test_ssh_upload_quotes_paths_and_writes_atomically(tmp_path, monkeypatch):
+def test_ssh_upload_quotes_paths_writes_atomically_and_never_overwrites(tmp_path, monkeypatch):
     calls = []
 
     def fake_run(cmd, stdin, capture_output, check, timeout):
@@ -192,8 +192,11 @@ def test_ssh_upload_quotes_paths_and_writes_atomically(tmp_path, monkeypatch):
     ssh_upload(song, "deck", "/srv/musica/Nintendo/Zelda's/05. Inside a House.mp3")
     cmd, data = calls[0]
     assert cmd[:2] == ["ssh", "-o"] and "BatchMode=yes" in cmd and cmd[-2] == "deck"
+    target = "'/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3'"
     assert cmd[-1] == (
         "mkdir -p '/srv/musica/Nintendo/Zelda'\"'\"'s' && "
+        f"if [ -e {target} ]; then echo 'already exists on the server: "
+        "/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3' >&2; exit 17; fi && "
         "cat > '/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3.part' && "
         "mv -f '/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3.part' "
         "'/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3'"
@@ -260,6 +263,8 @@ def test_music_tags_override_youtube_metadata():
     assert info["meta_album_artist"] == "Nintendo"
     assert info["meta_artist"] == "Nintendo"
     assert info["meta_track"] == "5/87"
+    # The video description and YouTube category are not song metadata.
+    assert (info["meta_description"], info["meta_synopsis"], info["meta_genre"]) == ("", "", "")
     _, info = pp.run({"artist": "Koji Kondo"})
     assert info["meta_artist"] == "Koji Kondo"  # YouTube Music's track artist wins over the album artist
     _, info = MusicTagsPP(None, music_entry(0, 0)).run({})

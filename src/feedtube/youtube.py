@@ -61,6 +61,8 @@ class MusicTagsPP(PostProcessor):
         info["meta_album_artist"] = e.artist
         # YouTube Music knows the track's own artist (e.g. featurings); otherwise use the album artist.
         info["meta_artist"] = info.get("artist") or e.artist
+        # An empty value clears the tag: the video description and YouTube category are not song metadata.
+        info["meta_description"] = info["meta_synopsis"] = info["meta_genre"] = ""
         if e.track:
             info["meta_track"] = f"{e.track}/{e.track_total}" if e.track_total else str(e.track)
         return [], info

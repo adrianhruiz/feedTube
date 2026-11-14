@@ -40,13 +40,21 @@ def default_album(playlist: str | None) -> str:
 
 
 def ssh_upload(local: Path, host: str, remote_path: str) -> None:
-    """Copy a file to host:remote_path over SSH (only ssh is needed remotely), via a .part file renamed at the end."""
+    """Copy a file to host:remote_path over SSH (only ssh is needed remotely), via a .part file renamed at the end.
+
+    Never replaces a file that already exists on the server: the upload fails instead.
+    """
     if remote_path.startswith("~/"):
         remote_path = remote_path[2:]  # relative to the remote home, where ssh starts
     remote_dir = remote_path.rsplit("/", 1)[0] if "/" in remote_path else "."
     part = f"{remote_path}.part"
     q = shlex.quote
-    command = f"mkdir -p {q(remote_dir)} && cat > {q(part)} && mv -f {q(part)} {q(remote_path)}"
+    target = q(remote_path)
+    command = (
+        f"mkdir -p {q(remote_dir)} && "
+        f"if [ -e {target} ]; then echo {q('already exists on the server: ' + remote_path)} >&2; exit 17; fi && "
+        f"cat > {q(part)} && mv -f {q(part)} {target}"
+    )
     with local.open("rb") as data:
         try:
             subprocess.run(

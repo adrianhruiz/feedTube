@@ -48,11 +48,32 @@ to `<folder>/<channel name>/<playlist title>/`. If the channel is already saved,
 format (video or podcast MP3) are reused. A `watch?v=…&list=…` URL downloads just that video; use
 the `playlist?list=…` URL for the whole playlist.
 
+**Music**: check "Save as music" in the link dialog (or `feedtube download <url> --music`) to save
+an album or a loose song into the music folder, laid out like a regular music library:
+
+```
+<music folder>/<artist>/<album>/NN. <title>.mp3     # a playlist is an album, numbered in playlist order
+<music folder>/<artist>/Singles/<title>.mp3         # a single video is a loose song
+```
+
+The artist defaults to the channel (without YouTube Music's ` - Topic`) and the album to the playlist
+title (without `Album - `); the TUI lets you edit both before downloading, the command line takes
+`--artist` and `--album`. `:` in folder names is written as ` -` (`Zelda: OoT` → `Zelda - OoT`).
+Songs are 320 kbps MP3 with the thumbnail cropped square as cover art and tagged with title, artist,
+album, album artist, track number (`5/87`) and year. Music has its own archive
+(`~/.local/share/feedtube/music-archive.txt`), so a video already saved as video can still be saved as music.
+
+The music folder (`m`, or `feedtube music-folder`) can be local or an **SSH destination** such as
+`user@host:/srv/musica`. Each song is then downloaded to `~/.cache/feedtube/music/`, copied over SSH
+(only `ssh` is needed on the server, no rsync; key-based login is required since FeedTube never asks
+for a password) and recorded as saved only after the upload succeeds. If the server is unreachable the
+song is reported as failed; downloading the link again retries it.
+
 ## Keys
 
 Main screen: `a` add · `Enter` browse · `e` edit feeds · `l` download a link · `x` remove · `s` scan now ·
 `b` download the back catalog of the subscribed feeds · `o` download folder ·
-`p` podcast folder · `j` Jellyfin server (URL + API key) · `q` quit
+`p` podcast folder · `m` music folder · `j` Jellyfin server (URL + API key) · `q` quit
 
 Browser: `1`/`2`/`3` videos/streams/shorts · `Space` select · `A` select all ·
 `d`/`Enter` download selected (or the current row) · `D` download the whole feed ·
@@ -69,8 +90,11 @@ feedtube add https://www.youtube.com/@channel --podcast      # save as MP3 in th
 feedtube list
 feedtube download https://www.youtube.com/watch?v=<id>           # one video, no subscription
 feedtube download https://www.youtube.com/playlist?list=<id>     # a whole playlist
+feedtube download https://www.youtube.com/playlist?list=<id> --music --artist "Nintendo"   # an album
+feedtube download https://www.youtube.com/watch?v=<id> --music  # a loose song (Singles)
 feedtube folder ~/Videos/FeedTube
 feedtube podcast-folder ~/Music/Podcasts
+feedtube music-folder user@host:/srv/musica              # or a local path like ~/Music
 feedtube jellyfin http://localhost:8096 <api-key>          # refresh Jellyfin after downloads
 feedtube sync        # headless scan + download, handy for cron or a systemd timer
 ```
