@@ -63,6 +63,7 @@ def make(tmp_path):
         ("/srv/musica", None),
         ("~/Music", None),
         ("./a:b", None),
+        ("-oProxyCommand=x:/p", None),
     ],
 )
 def test_parse_remote(spec, expected):
@@ -179,29 +180,67 @@ def test_failed_upload_is_not_archived_and_reports_error(make, tmp_path):
     assert not any((tmp_path / "staging").iterdir())
 
 
-def test_ssh_upload_quotes_paths_writes_atomically_and_never_overwrites(tmp_path, monkeypatch):
+def run_remote_locally(monkeypatch, keep_bytes=None):
+    """Run the generated remote command with bash, optionally cutting the stream like a dropped connection."""
     calls = []
+    real_run = subprocess.run
 
     def fake_run(cmd, stdin, capture_output, check, timeout):
-        calls.append((cmd, stdin.read()))
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+        calls.append(cmd)
+        data = stdin.read()
+        if keep_bytes is not None:
+            data = data[:keep_bytes]
+        return real_run(["bash", "-c", cmd[-1]], input=data, capture_output=True, check=True)
 
     monkeypatch.setattr("feedtube.music.subprocess.run", fake_run)
-    song = tmp_path / "05. Inside a House.mp3"
-    song.write_bytes(b"ID3")
-    ssh_upload(song, "deck", "/srv/musica/Nintendo/Zelda's/05. Inside a House.mp3")
-    cmd, data = calls[0]
-    assert cmd[:2] == ["ssh", "-o"] and "BatchMode=yes" in cmd and cmd[-2] == "deck"
-    target = "'/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3'"
-    assert cmd[-1] == (
-        "mkdir -p '/srv/musica/Nintendo/Zelda'\"'\"'s' && "
-        f"if [ -e {target} ]; then echo 'already exists on the server: "
-        "/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3' >&2; exit 17; fi && "
-        "cat > '/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3.part' && "
-        "mv -f '/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3.part' "
-        "'/srv/musica/Nintendo/Zelda'\"'\"'s/05. Inside a House.mp3'"
-    )
-    assert data == b"ID3"
+    return calls
+
+
+@pytest.fixture
+def song(tmp_path):
+    path = tmp_path / "local.mp3"
+    path.write_bytes(b"ID3" + b"x" * 1000)
+    return path
+
+
+def remote_song(tmp_path):
+    return tmp_path / "srv" / "Zelda's" / "05. Inside a House.mp3"
+
+
+def test_ssh_upload_installs_quoted_path_without_leftovers(tmp_path, monkeypatch, song):
+    calls = run_remote_locally(monkeypatch)
+    target = remote_song(tmp_path)
+    ssh_upload(song, "deck", str(target))
+    assert calls[0][:3] == ["ssh", "-o", "BatchMode=yes"] and calls[0][-2] == "deck"
+    assert target.read_bytes() == song.read_bytes()
+    assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+
+
+def test_ssh_upload_cut_off_never_installs_truncated_song(tmp_path, monkeypatch, song):
+    run_remote_locally(monkeypatch, keep_bytes=100)
+    target = remote_song(tmp_path)
+    with pytest.raises(RuntimeError, match="incomplete upload"):
+        ssh_upload(song, "deck", str(target))
+    assert list(target.parent.iterdir()) == []
+
+
+def test_ssh_upload_same_size_existing_song_counts_as_uploaded(tmp_path, monkeypatch, song):
+    run_remote_locally(monkeypatch)
+    target = remote_song(tmp_path)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"y" * song.stat().st_size)
+    ssh_upload(song, "deck", str(target))
+    assert target.read_bytes() == b"y" * song.stat().st_size
+
+
+def test_ssh_upload_never_overwrites_a_different_song(tmp_path, monkeypatch, song):
+    run_remote_locally(monkeypatch)
+    target = remote_song(tmp_path)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"older song")
+    with pytest.raises(RuntimeError, match="already exists on the server"):
+        ssh_upload(song, "deck", str(target))
+    assert target.read_bytes() == b"older song"
 
 
 def test_ssh_upload_home_relative_root(tmp_path, monkeypatch):

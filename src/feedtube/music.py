@@ -10,7 +10,8 @@ from yt_dlp.utils import sanitize_filename
 SINGLES = "Singles"
 UNKNOWN_ARTIST = "Unknown Artist"
 # user@host:/path or host:~/path — never a local path (absolute, ~, ./ or containing a slash before the colon).
-_REMOTE = re.compile(r"^(?P<host>[^/:~.][^/:]*):(?P<path>.+)$")
+# A leading '-' is refused so the host can never be read as an ssh option.
+_REMOTE = re.compile(r"^(?P<host>[^/:~.\-][^/:]*):(?P<path>.+)$")
 
 
 def parse_remote(spec: str) -> tuple[str, str] | None:
@@ -42,18 +43,22 @@ def default_album(playlist: str | None) -> str:
 def ssh_upload(local: Path, host: str, remote_path: str) -> None:
     """Copy a file to host:remote_path over SSH (only ssh is needed remotely), via a .part file renamed at the end.
 
-    Never replaces a file that already exists on the server: the upload fails instead.
+    The size is checked on the server before the rename, so a cut-off transfer never installs a truncated song.
+    An existing file of the same size counts as already uploaded; any other existing file is never replaced.
     """
     if remote_path.startswith("~/"):
         remote_path = remote_path[2:]  # relative to the remote home, where ssh starts
     remote_dir = remote_path.rsplit("/", 1)[0] if "/" in remote_path else "."
     part = f"{remote_path}.part"
     q = shlex.quote
-    target = q(remote_path)
+    target, size = q(remote_path), local.stat().st_size
     command = (
         f"mkdir -p {q(remote_dir)} && "
-        f"if [ -e {target} ]; then echo {q('already exists on the server: ' + remote_path)} >&2; exit 17; fi && "
-        f"cat > {q(part)} && mv -f {q(part)} {target}"
+        f"if [ -e {target} ]; then [ \"$(wc -c < {target})\" -eq {size} ] && exit 0; "
+        f"echo {q('already exists on the server: ' + remote_path)} >&2; exit 17; fi && "
+        f"cat > {q(part)} && if [ \"$(wc -c < {q(part)})\" -ne {size} ]; then rm -f {q(part)}; "
+        f"echo {q('incomplete upload: ' + remote_path)} >&2; exit 18; fi && "
+        f"mv -f {q(part)} {target}"
     )
     with local.open("rb") as data:
         try:
