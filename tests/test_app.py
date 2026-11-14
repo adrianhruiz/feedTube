@@ -300,3 +300,57 @@ def test_music_folder_key_sets_remote_destination(tmp_path):
 
     asyncio.run(run())
     assert service.config.music_dir == "groveh@192.168.1.70:/srv/musica"
+
+
+def test_navidrome_key_saves_server_and_music_queue_triggers_one_scan(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    from feedtube.app import NavidromeScreen
+    from feedtube.models import Link
+
+    scans = []
+    monkeypatch.setattr("feedtube.notify.refresh_navidrome", lambda *a: scans.append(a))
+    monkeypatch.setattr("feedtube.app.desktop_notify", lambda *a: None)
+    service = make_service(tmp_path, {})
+    service.music_archive_path = tmp_path / "ma.txt"
+    service.set_music_dir(str(tmp_path / "Music"))
+    service.gateway.links = {"https://youtu.be/t1": Link("Foo - Topic", [], None, [entry("t1")])}
+
+    async def run():
+        app = FeedTubeApp(service)
+        async with app.run_test() as pilot:
+            await pilot.press("n")
+            await wait_for(pilot, lambda: isinstance(app.screen, NavidromeScreen))
+            app.screen.query_one("#nd_url", Input).value = "http://100.108.58.100/musica"
+            app.screen.query_one("#nd_user", Input).value = "groveh"
+            app.screen.query_one("#nd_password", Input).value = "pw"
+            await pilot.click("#save")
+            await wait_for(pilot, lambda: service.config.navidrome_url is not None)
+            _, _, songs = service.resolve_music("https://youtu.be/t1")
+            app.enqueue(service.apply_music(songs, "Foo", "Singles"))
+            await wait_for(pilot, lambda: bool(scans))
+            await pilot.pause(0.2)
+
+    asyncio.run(run())
+    assert (service.config.navidrome_user, service.config.navidrome_password) == ("groveh", "pw")
+    assert scans == [("http://100.108.58.100/musica", "groveh", "pw")]
+
+
+def test_video_queue_does_not_scan_navidrome(tmp_path, monkeypatch):
+    scans = []
+    monkeypatch.setattr("feedtube.notify.refresh_navidrome", lambda *a: scans.append(a))
+    notified = []
+    monkeypatch.setattr("feedtube.app.desktop_notify", lambda title, body: notified.append(body))
+    service = make_service(tmp_path, {"videos": [entry("v1")]})
+    service.set_navidrome("http://h/musica", "u", "p")
+    service.add_channel(URL, name="Foo", tabs=["videos"])
+    service.gateway.feeds["videos"].insert(0, entry("v2"))
+
+    async def run():
+        app = FeedTubeApp(service)
+        async with app.run_test() as pilot:
+            await wait_for(pilot, lambda: bool(notified))
+            await pilot.pause(0.2)
+
+    asyncio.run(run())
+    assert scans == []

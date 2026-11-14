@@ -29,6 +29,10 @@ class Config:
     # When both are set, Jellyfin rescans its libraries after a queue downloads something.
     jellyfin_url: str | None = None
     jellyfin_api_key: str | None = None
+    # When all are set, Navidrome scans for new music after songs are saved.
+    navidrome_url: str | None = None
+    navidrome_user: str | None = None
+    navidrome_password: str | None = None
     channels: list[Channel] = field(default_factory=list)
 
     @classmethod

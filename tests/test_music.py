@@ -359,3 +359,49 @@ def test_download_music_command_uses_overrides(isolated_home, tmp_path, monkeypa
     assert f"Music: Nintendo / The Legend of Zelda: Ocarina of Time -> {album}" in out
     assert out.strip().endswith("2 song(s) downloaded")
     assert [d for d in gateway.downloads] == [("t1", album), ("t2", album)]
+
+
+# S8 Navidrome -----------------------------------------------------------------
+
+
+def test_navidrome_command_sets_and_shows_without_password(isolated_home, capsys):
+    assert main(["navidrome"]) == 0
+    assert capsys.readouterr().out.strip() == "(not set)"
+    assert main(["navidrome", "http://100.108.58.100/musica", "groveh", "s3cret"]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out == "http://100.108.58.100/musica (user groveh, password set)"
+    assert main(["navidrome"]) == 0
+    assert "s3cret" not in capsys.readouterr().out
+
+
+def test_navidrome_command_requires_user_and_password(isolated_home, capsys):
+    with pytest.raises(SystemExit):
+        main(["navidrome", "http://h/musica", "groveh"])
+    assert "user and password" in capsys.readouterr().err
+
+
+def test_music_download_asks_navidrome_to_rescan(isolated_home, tmp_path, monkeypatch, capsys):
+    gateway = FakeGateway({})
+    gateway.links = {SONG: Link("Koji Kondo - Topic", [], None, [entry("t1")])}
+    monkeypatch.setattr("feedtube.service.YtDlpGateway", lambda: gateway)
+    scans = []
+    monkeypatch.setattr("feedtube.notify.refresh_navidrome", lambda *a: scans.append(a))
+    main(["music-folder", str(tmp_path / "Music")])
+    main(["navidrome", "http://h/musica", "groveh", "pw"])
+    assert main(["download", SONG, "--music"]) == 0
+    assert scans == [("http://h/musica", "groveh", "pw")]
+    assert "Navidrome library scan requested." in capsys.readouterr().out
+    assert main(["download", SONG, "--music"]) == 0  # nothing new: no scan
+    assert len(scans) == 1
+
+
+def test_video_download_does_not_touch_navidrome(isolated_home, tmp_path, monkeypatch):
+    gateway = FakeGateway({})
+    gateway.links = {SONG: Link("Foo", [], None, [entry("t1")])}
+    monkeypatch.setattr("feedtube.service.YtDlpGateway", lambda: gateway)
+    scans = []
+    monkeypatch.setattr("feedtube.notify.refresh_navidrome", lambda *a: scans.append(a))
+    main(["folder", str(tmp_path / "v")])
+    main(["navidrome", "http://h/musica", "groveh", "pw"])
+    assert main(["download", SONG]) == 0
+    assert scans == []

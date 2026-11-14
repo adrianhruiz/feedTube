@@ -51,6 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
     jellyfin = sub.add_parser("jellyfin", help="show or set the Jellyfin server to refresh after downloads")
     jellyfin.add_argument("url", nargs="?", help="server URL, e.g. http://localhost:8096")
     jellyfin.add_argument("api_key", nargs="?", help="API key from Jellyfin's Dashboard > API Keys")
+    navidrome = sub.add_parser("navidrome", help="show or set the Navidrome server to rescan after music downloads")
+    navidrome.add_argument("url", nargs="?", help="Navidrome base URL, e.g. http://100.108.58.100/musica")
+    navidrome.add_argument("user", nargs="?", help="Navidrome admin user (scanning requires an admin)")
+    navidrome.add_argument("password", nargs="?", help="that user's password")
     return parser
 
 
@@ -109,12 +113,16 @@ def _download_music(service, url: str, artist: str | None, album: str | None) ->
     if pending:
         first = pending[0]
         print(f"Music: {first.artist} / {first.album} -> {service.music_album_dir(first)}")
-    ok = 0
+    ok = new = 0
     for i, entry in enumerate(pending, 1):
         print(f"[{i}/{len(pending)}] {entry.title}")
+        already = service.is_downloaded(entry)
         if service.download(entry, on_log=lambda m: print(f"  error: {m}", file=sys.stderr)):
             ok += 1
+            new += not already
     print(f"{ok} song(s) downloaded" + (f", {len(pending) - ok} failed" if ok < len(pending) else ""))
+    if new and (message := service.refresh_navidrome()):
+        print(message, file=sys.stderr if "failed" in message else sys.stdout)
     return 0 if ok == len(pending) else 1
 
 
@@ -160,6 +168,14 @@ def main(argv: list[str] | None = None) -> int:
             service.set_jellyfin(args.url, args.api_key)
         url = service.config.jellyfin_url
         print(f"{url} (api key set)" if url and service.config.jellyfin_api_key else "(not set)")
+        return 0
+    if args.command == "navidrome":
+        if args.url and not (args.user and args.password):
+            parser.error("navidrome: a user and password are required together with the URL")
+        if args.url:
+            service.set_navidrome(args.url, args.user, args.password)
+        c = service.config
+        print(f"{c.navidrome_url} (user {c.navidrome_user}, password set)" if c.navidrome_url else "(not set)")
         return 0
     if args.command == "download":
         if args.music:

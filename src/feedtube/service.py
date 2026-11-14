@@ -63,6 +63,22 @@ class FeedTube:
         self.config.music_dir = directory if parse_remote(directory) else str(Path(directory).expanduser())
         self.save()
 
+    def set_navidrome(self, url: str, user: str, password: str) -> None:
+        self.config.navidrome_url = url
+        self.config.navidrome_user = user
+        self.config.navidrome_password = password
+        self.save()
+
+    def refresh_navidrome(self) -> str | None:
+        """Ask Navidrome to scan, when configured. Returns a message to show, or None when not configured."""
+        from . import notify
+
+        c = self.config
+        if not (c.navidrome_url and c.navidrome_user and c.navidrome_password):
+            return None
+        error = notify.refresh_navidrome(c.navidrome_url, c.navidrome_user, c.navidrome_password)
+        return error or "Navidrome library scan requested."
+
     def set_jellyfin(self, url: str, api_key: str) -> None:
         self.config.jellyfin_url = url
         self.config.jellyfin_api_key = api_key

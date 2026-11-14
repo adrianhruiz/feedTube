@@ -140,6 +140,40 @@ class JellyfinScreen(ModalScreen[tuple[str, str] | None]):
         self.dismiss(None)
 
 
+class NavidromeScreen(ModalScreen[tuple[str, str, str] | None]):
+    BINDINGS = [Binding("escape", "dismiss(None)", "Cancel")]
+
+    def __init__(self, url: str | None, user: str | None, password: str | None):
+        super().__init__()
+        self.url = url
+        self.user = user
+        self.password = password
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label("Navidrome server", classes="title")
+            yield Label("It scans for new music after songs are saved (needs an admin user)", classes="hint")
+            yield Input(value=self.url or "", placeholder="Base URL, e.g. http://100.108.58.100/musica", id="nd_url")
+            yield Input(value=self.user or "", placeholder="User", id="nd_user")
+            yield Input(value=self.password or "", placeholder="Password", password=True, id="nd_password")
+            with Horizontal(classes="buttons"):
+                yield Button("Save", variant="primary", id="save")
+                yield Button("Cancel", id="cancel")
+
+    @on(Input.Submitted)
+    @on(Button.Pressed, "#save")
+    def save(self) -> None:
+        values = tuple(self.query_one(f"#nd_{k}", Input).value.strip() for k in ("url", "user", "password"))
+        if all(values):
+            self.dismiss(values)
+        else:
+            self.notify("The URL, user and password are required.", severity="warning")
+
+    @on(Button.Pressed, "#cancel")
+    def cancel(self) -> None:
+        self.dismiss(None)
+
+
 class LinkScreen(ModalScreen[dict | None]):
     BINDINGS = [Binding("escape", "dismiss(None)", "Cancel")]
 
@@ -469,7 +503,7 @@ class FeedTubeApp(App):
     #channels { height: 1fr; }
     #queue { height: 1fr; }
     #log { height: 8; border: round $panel; }
-    ConfirmScreen, DirScreen, ChannelScreen, LinkScreen, MusicScreen, JellyfinScreen { align: center middle; }
+    ConfirmScreen, DirScreen, ChannelScreen, LinkScreen, MusicScreen, JellyfinScreen, NavidromeScreen { align: center middle; }
     .dialog { width: 80; height: auto; border: thick $accent; background: $surface; padding: 1 2; }
     .feeds { height: auto; }
     .buttons { height: auto; align-horizontal: right; margin-top: 1; }
@@ -487,6 +521,7 @@ class FeedTubeApp(App):
         Binding("p", "set_podcast_dir", "Podcast folder"),
         Binding("m", "set_music_dir", "Music folder"),
         Binding("j", "set_jellyfin", "Jellyfin"),
+        Binding("n", "set_navidrome", "Navidrome"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -500,6 +535,7 @@ class FeedTubeApp(App):
         self._downloading = False
         self._run_ok = 0
         self._run_failed = 0
+        self._run_music_ok = 0
         self._scanning = False
 
     def compose(self) -> ComposeResult:
@@ -615,6 +651,15 @@ class FeedTubeApp(App):
             ),
             done,
         )
+
+    def action_set_navidrome(self) -> None:
+        def done(result: tuple[str, str, str] | None) -> None:
+            if result:
+                self.service.set_navidrome(*result)
+                self.log_line(f"Navidrome: {result[0]} will scan after music downloads.")
+
+        c = self.service.config
+        self.push_screen(NavidromeScreen(c.navidrome_url, c.navidrome_user, c.navidrome_password), done)
 
     def action_set_jellyfin(self) -> None:
         def done(result: tuple[str, str] | None) -> None:
@@ -856,6 +901,7 @@ class FeedTubeApp(App):
         queue = self.query_one("#queue", DataTable)
         if ok:
             self._run_ok += 1
+            self._run_music_ok += entry.music
             if not entry.music:
                 self.downloaded_ids.add(entry.id)
             queue.update_cell(entry.key, "mark", Text("✓", style="green"))
@@ -870,8 +916,8 @@ class FeedTubeApp(App):
     def _queue_drained(self) -> None:
         if self._downloading or self._pending or self._scanning:
             return
-        ok, failed = self._run_ok, self._run_failed
-        self._run_ok = self._run_failed = 0
+        ok, failed, music = self._run_ok, self._run_failed, self._run_music_ok
+        self._run_ok = self._run_failed = self._run_music_ok = 0
         summary = f"{ok} video(s) downloaded" + (f", {failed} failed" if failed else "")
         self.service.finish_run()
         self.refresh_subtitle()
@@ -881,6 +927,13 @@ class FeedTubeApp(App):
             desktop_notify("FeedTube: downloads finished", summary)
         if ok:
             self._refresh_jellyfin()
+        if music:
+            self._refresh_navidrome()
+
+    @work(thread=True)
+    def _refresh_navidrome(self) -> None:
+        if message := self.service.refresh_navidrome():
+            self._safe_call(self.log_line, f"[red]{message}[/]" if "failed" in message else message)
 
     @work(thread=True)
     def _refresh_jellyfin(self) -> None:

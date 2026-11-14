@@ -69,11 +69,16 @@ The music folder (`m`, or `feedtube music-folder`) can be local or an **SSH dest
 for a password) and recorded as saved only after the upload succeeds. If the server is unreachable the
 song is reported as failed; downloading the link again retries it.
 
+**Navidrome**: set the server with `n` (or `feedtube navidrome <url> <user> <password>`, e.g.
+`http://host/musica` when Navidrome runs under a base URL) and FeedTube asks it to scan for new music
+whenever new songs were saved. Scanning needs a Navidrome admin user. The password is stored in
+`config.json`, like the Jellyfin API key, and only a salted token (Subsonic API) is sent over the network.
+
 ## Keys
 
 Main screen: `a` add · `Enter` browse · `e` edit feeds · `l` download a link · `x` remove · `s` scan now ·
 `b` download the back catalog of the subscribed feeds · `o` download folder ·
-`p` podcast folder · `m` music folder · `j` Jellyfin server (URL + API key) · `q` quit
+`p` podcast folder · `m` music folder · `j` Jellyfin server (URL + API key) · `n` Navidrome server · `q` quit
 
 Browser: `1`/`2`/`3` videos/streams/shorts · `Space` select · `A` select all ·
 `d`/`Enter` download selected (or the current row) · `D` download the whole feed ·
@@ -96,6 +101,7 @@ feedtube folder ~/Videos/FeedTube
 feedtube podcast-folder ~/Music/Podcasts
 feedtube music-folder user@host:/srv/musica              # or a local path like ~/Music
 feedtube jellyfin http://localhost:8096 <api-key>          # refresh Jellyfin after downloads
+feedtube navidrome http://host/musica <user> <password>    # rescan Navidrome after music downloads
 feedtube sync        # headless scan + download, handy for cron or a systemd timer
 ```
 

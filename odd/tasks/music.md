@@ -12,6 +12,7 @@ destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/m
 - S5 — Decision "Automático + confirmar": artist defaults to the channel name without " - Topic", album to the playlist title without a leading "Album - "; the TUI shows both for editing before downloading; the CLI accepts `--artist` and `--album`.
 - S6 — Decision "scp integrado (Recomendado)": FeedTube uploads each file itself over SSH (BatchMode, keys only); if the host is unreachable the song is reported failed and not archived, so downloading the link again retries it.
 - S7 — "tambien pueden haber cancioens sueltas". A single-video link saved as music goes to `<artist>/Singles/<title>.mp3` (no track number) unless another album is given.
+- S8 — Decision "Que FeedTube lo reescanee solo" (user: "actualiza navidrome porfa"): after music is saved, FeedTube asks Navidrome (Subsonic `startScan`, configured with `feedtube navidrome <url> <user> <password>` / TUI key `n`) to rescan, like it already does with Jellyfin.
 
 ## Tasks
 
@@ -20,6 +21,7 @@ destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/m
 - [x] T3 (S2, S4, S5, S6, S7) Service: resolve music link, apply artist/album, route local vs SSH upload; CLI `download --music --artist --album` — inline — 9821481 + no-overwrite upload in slice 2
 - [x] T4 (S1, S4, S5) TUI: `m` music folder, "Save as music" in link dialog, artist/album confirm dialog — inline
 - [x] T5 (S1-S7) README — inline
+- [x] T6 (S8) Navidrome rescan after music downloads: config, CLI, TUI, README — inline
 
 ## Log
 
@@ -30,3 +32,5 @@ destination (the Steam Deck: `groveh@192.168.1.70:/srv/musica`). Branch: `feat/m
 - L5 (evidence): real run to the Deck (`/tmp/feedtube-test`, removed after): 320 kbps MP3, cover cropped 360x360, artist/album/album_artist/date tags, staging emptied, music archive written. Found and fixed: video description and YouTube category leaked as tags (now cleared); upload used `mv -f` and could replace an existing song (now refuses, verified on the Deck).
 - L6 (evidence): differential check of unrequested CLI commands (folder, podcast-folder, list, jellyfin, download, add --podcast) vs main: identical except the intended `download --help`. Slice 1 was 636 lines (over the ~400 target); slice 2 holds TUI + README + fixes (commit b1ad2d4).
 - L7 (review): native review (risk + resilience, base main) found CRITICAL R4 — a cut-off SSH upload installed a truncated song and blocked retries. Fixed in a767385 (remote size check before rename; same-size existing file = already uploaded; hosts starting with '-' refused), verified on the Deck; validator approved, authority burned. Open advisory: R1-002 TOCTOU between `[ -e ]` and `mv -f` (only a concurrent writer on the server could be affected).
+- L8 (user): "actualiza navidrome porfa" → chose "Que FeedTube lo reescanee solo". Navidrome runs on the Deck in Docker behind Caddy at http://100.108.58.100/musica, scans /srv/musica hourly.
+- L9 (evidence): T6 test-first (7 RED then GREEN, 111 passed). Real probe against the Deck: `http://100.108.58.100/musica` answers the Subsonic API (`Wrong username or password` with bogus creds); without `/musica` → HTTP 404. Real scan with the user's admin credentials not run (credentials are the user's).
