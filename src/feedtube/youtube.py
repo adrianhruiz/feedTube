@@ -48,43 +48,13 @@ class SetPublishedMtimePP(PostProcessor):
         return [], info
 
 
-class MusicTagsPP(PostProcessor):
-    """Tags a song with the chosen album, album artist and track number (meta_* fields override yt-dlp's)."""
-
-    def __init__(self, downloader, entry: Entry):
-        super().__init__(downloader)
-        self.entry = entry
-
-    def run(self, info: dict):
-        e = self.entry
-        info["meta_album"] = e.album
-        info["meta_album_artist"] = e.artist
-        # YouTube Music knows the track's own artist (e.g. featurings); otherwise use the album artist.
-        info["meta_artist"] = info.get("artist") or e.artist
-        # An empty value clears the tag: the video description and YouTube category are not song metadata.
-        info["meta_description"] = info["meta_synopsis"] = info["meta_genre"] = ""
-        if e.track:
-            info["meta_track"] = f"{e.track}/{e.track_total}" if e.track_total else str(e.track)
-        return [], info
-
-
-def music_filename(entry: Entry) -> str:
-    """`NN. <title>.mp3` (3 digits for 100+ track albums); loose songs have no number."""
-    name = "%(track,title).150B.%(ext)s"
-    if not entry.track:
-        return name
-    width = 3 if entry.track_total >= 100 else 2
-    return f"{entry.track:0{width}d}. {name}"
-
-
 def base_options() -> dict:
     """Options shared by every yt-dlp request."""
     return {"quiet": True, "extractor_args": {"youtube": {"lang": [TITLE_LANGUAGE]}}}
 
 
-def download_options(dest_dir: Path, archive: Path, audio_only: bool, music: Entry | None = None) -> dict:
-    """yt-dlp options: best video+audio as MKV, best audio as MP3 with cover art for podcasts, or for music
-    a 320 kbps MP3 named and tagged as an album track, with the thumbnail cropped square as cover."""
+def download_options(dest_dir: Path, archive: Path, audio_only: bool) -> dict:
+    """yt-dlp options: best video+audio as MKV, or best audio as MP3 with cover art for podcasts."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     archive.parent.mkdir(parents=True, exist_ok=True)
     # Embed date, channel, description and chapters into the file itself.
@@ -101,21 +71,7 @@ def download_options(dest_dir: Path, archive: Path, audio_only: bool, music: Ent
         "noprogress": True,
         "updatetime": False,  # yt-dlp would use the HTTP Last-Modified header, not the publish date
     }
-    if music:
-        opts.update(
-            outtmpl=str(dest_dir / music_filename(music)),
-            format="bestaudio/best",
-            writethumbnail=True,
-            # PNG always goes through ffmpeg, so the crop applies even when the thumbnail is already a JPEG.
-            postprocessor_args={"thumbnailsconvertor+ffmpeg_o": ["-vf", "crop=min(iw\\,ih):min(iw\\,ih)"]},
-            postprocessors=[
-                {"key": "FFmpegThumbnailsConvertor", "format": "png", "when": "before_dl"},
-                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"},
-                metadata,
-                {"key": "EmbedThumbnail"},
-            ],
-        )
-    elif audio_only:
+    if audio_only:
         opts.update(
             format="bestaudio/best",
             writethumbnail=True,
@@ -250,7 +206,6 @@ class YtDlpGateway:
         on_progress: Callable[[Progress], None] | None = None,
         on_log: Callable[[str], None] | None = None,
         audio_only: bool = False,
-        music: bool = False,
     ) -> None:
         last_emit = 0.0
 
@@ -279,14 +234,12 @@ class YtDlpGateway:
             if on_progress and phase and d["status"] == "started":
                 on_progress(Progress(None, None, None, phase))
 
-        opts = download_options(dest_dir, archive, audio_only, music=entry if music else None)
+        opts = download_options(dest_dir, archive, audio_only)
         opts.update(
             logger=_Logger(on_log),
             progress_hooks=[progress_hook],
             postprocessor_hooks=[postprocessor_hook],
         )
         with yt_dlp.YoutubeDL(opts) as ydl:
-            if music:
-                ydl.add_post_processor(MusicTagsPP(ydl, entry), when="pre_process")
             ydl.add_post_processor(SetPublishedMtimePP(ydl), when="after_move")
             ydl.download([entry.url])

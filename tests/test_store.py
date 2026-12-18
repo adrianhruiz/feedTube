@@ -68,10 +68,16 @@ def test_config_without_podcast_fields_still_loads(tmp_path):
     assert cfg.podcast_dir is None and cfg.channels[0].podcast is False
 
 
-def test_config_with_credentials_is_private(tmp_path):
-    from feedtube.store import Config
-
+def test_config_with_unknown_keys_still_loads(tmp_path):
+    # A config written by an older or newer FeedTube (e.g. the removed music settings) must not crash.
     path = tmp_path / "config.json"
-    Config(navidrome_password="pw").save(path)
-    assert path.stat().st_mode & 0o777 == 0o600
+    path.write_text('{"download_dir": "/videos", "music_dir": "/music", "navidrome_password": "pw", "channels": []}')
+    cfg = Config.load(path)
+    assert cfg.download_dir == "/videos"
+    assert not hasattr(cfg, "music_dir")
 
+
+def test_config_with_credentials_is_private(tmp_path):
+    path = tmp_path / "config.json"
+    Config(jellyfin_api_key="key").save(path)
+    assert path.stat().st_mode & 0o777 == 0o600

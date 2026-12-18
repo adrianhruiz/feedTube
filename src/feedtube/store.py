@@ -1,6 +1,6 @@
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from yt_dlp.utils import sanitize_filename
@@ -12,7 +12,7 @@ def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
-    # Created private from the start: the config holds the Jellyfin key and Navidrome password.
+    # Created private from the start: the config holds the Jellyfin API key.
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
         f.write(json.dumps(data, indent=2, ensure_ascii=False))
     tmp.replace(path)
@@ -26,24 +26,20 @@ def _read_json(path: Path) -> dict:
 class Config:
     download_dir: str | None = None
     podcast_dir: str | None = None
-    # Local folder or SSH destination (user@host:/path) for music links.
-    music_dir: str | None = None
     scan_limit: int = 30
     notify: bool = True
     # When both are set, Jellyfin rescans its libraries after a queue downloads something.
     jellyfin_url: str | None = None
     jellyfin_api_key: str | None = None
-    # When all are set, Navidrome scans for new music after songs are saved.
-    navidrome_url: str | None = None
-    navidrome_user: str | None = None
-    navidrome_password: str | None = None
     channels: list[Channel] = field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         data = _read_json(path)
         channels = [Channel(**c) for c in data.pop("channels", [])]
-        return cls(**data, channels=channels)
+        # Ignore keys this version does not know (e.g. settings of removed features).
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known}, channels=channels)
 
     def save(self, path: Path) -> None:
         _write_json(path, asdict(self))
